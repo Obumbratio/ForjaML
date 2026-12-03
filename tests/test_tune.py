@@ -1,4 +1,4 @@
-"""Pruebas rápidas para src.models.tune con Optuna, DuckDB y MLflow temporales."""
+"""Pruebas rápidas para src.models.tune con Optuna, DuckDB y MLflow SQLite temporales."""
 
 from pathlib import Path
 
@@ -7,8 +7,8 @@ from mlflow.tracking import MlflowClient
 import numpy as np
 import pandas as pd
 
+from src.config import MLFLOW_EXPERIMENT_NAME, sqlite_uri_from_path
 from src.features.feature_store import ID_INDEX_NAME, write_features
-from src.models.train import EXPERIMENT_NAME
 from src.models.tune import tune_xgboost
 
 
@@ -37,9 +37,10 @@ def _synthetic_feature_table(n_neg: int = 45, n_pos: int = 15) -> pd.DataFrame:
 
 
 def test_tune_xgboost_logs_nested_trials_and_final_model(tmp_path: Path) -> None:
-    """Verifica run padre, runs anidados por trial y run final con signature en MLflow."""
+    """Verifica run padre, runs anidados por trial y run final con signature en SQLite."""
     db_path = tmp_path / "feature_store.duckdb"
-    mlruns_dir = tmp_path / "mlruns"
+    tracking_uri = sqlite_uri_from_path(tmp_path / "mlflow.db")
+    artifact_location = (tmp_path / "artifacts").resolve().as_uri()
     write_features(_synthetic_feature_table(), version="v1", db_path=db_path)
 
     result = tune_xgboost(
@@ -47,7 +48,8 @@ def test_tune_xgboost_logs_nested_trials_and_final_model(tmp_path: Path) -> None
         n_trials=2,
         cv_folds=2,
         db_path=db_path,
-        tracking_dir=mlruns_dir,
+        tracking_uri=tracking_uri,
+        artifact_location=artifact_location,
     )
 
     assert result.n_trials == 2
@@ -55,8 +57,8 @@ def test_tune_xgboost_logs_nested_trials_and_final_model(tmp_path: Path) -> None
     assert 0.0 <= result.best_cv_roc_auc <= 1.0
     assert set(result.test_metrics.keys()) == {"roc_auc", "f1", "precision", "recall"}
 
-    client = MlflowClient(tracking_uri=mlruns_dir.resolve().as_uri())
-    experiment = client.get_experiment_by_name(EXPERIMENT_NAME)
+    client = MlflowClient(tracking_uri=tracking_uri)
+    experiment = client.get_experiment_by_name(MLFLOW_EXPERIMENT_NAME)
     assert experiment is not None
 
     parent_run = client.get_run(result.parent_run_id)

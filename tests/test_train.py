@@ -1,4 +1,4 @@
-"""Pruebas rápidas para src.models.train con DuckDB y MLflow temporales."""
+"""Pruebas rápidas para src.models.train con DuckDB y MLflow SQLite temporales."""
 
 from pathlib import Path
 
@@ -11,6 +11,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from src.config import sqlite_uri_from_path
 from src.features.feature_store import ID_INDEX_NAME, write_features
 from src.models.train import (
     EXPERIMENT_NAME,
@@ -46,6 +47,13 @@ def _synthetic_feature_table(n_neg: int = 45, n_pos: int = 15) -> pd.DataFrame:
     )
 
 
+def _temp_mlflow_config(tmp_path: Path) -> tuple[str, str]:
+    """Crea rutas temporales de SQLite y artefactos para aislar MLflow en tests."""
+    tracking_uri = sqlite_uri_from_path(tmp_path / "mlflow.db")
+    artifact_location = (tmp_path / "artifacts").resolve().as_uri()
+    return tracking_uri, artifact_location
+
+
 def test_imbalance_configuration_in_models() -> None:
     """Verifica StandardScaler+class_weight en LR, class_weight en RF y scale_pos_weight en XGB."""
     y_train = pd.Series([0] * 30 + [1] * 10)
@@ -67,23 +75,24 @@ def test_imbalance_configuration_in_models() -> None:
 def test_train_model_logs_params_metrics_tag_and_signature_to_mlflow(
     tmp_path: Path,
 ) -> None:
-    """Verifica entrenamiento desde el store y registro completo en MLflow local."""
+    """Verifica entrenamiento desde el store y registro completo en MLflow SQLite."""
     db_path = tmp_path / "feature_store.duckdb"
-    mlruns_dir = tmp_path / "mlruns"
+    tracking_uri, artifact_location = _temp_mlflow_config(tmp_path)
     write_features(_synthetic_feature_table(), version="v1", db_path=db_path)
 
     result = train_model(
         model="logistic_regression",
         feature_version="v1",
         db_path=db_path,
-        tracking_dir=mlruns_dir,
+        tracking_uri=tracking_uri,
+        artifact_location=artifact_location,
     )
 
     assert set(result.metrics.keys()) == {"roc_auc", "f1", "precision", "recall"}
     for value in result.metrics.values():
         assert 0.0 <= value <= 1.0
 
-    client = MlflowClient(tracking_uri=mlruns_dir.resolve().as_uri())
+    client = MlflowClient(tracking_uri=tracking_uri)
     experiment = client.get_experiment_by_name(EXPERIMENT_NAME)
     assert experiment is not None
 
@@ -103,7 +112,7 @@ def test_train_model_logs_params_metrics_tag_and_signature_to_mlflow(
 def test_train_all_models_logs_three_comparable_runs(tmp_path: Path) -> None:
     """Entrena los tres modelos con el mismo split/semilla y verifica sus runs en MLflow."""
     db_path = tmp_path / "feature_store.duckdb"
-    mlruns_dir = tmp_path / "mlruns"
+    tracking_uri, artifact_location = _temp_mlflow_config(tmp_path)
     write_features(_synthetic_feature_table(n_neg=45, n_pos=15), version="v1", db_path=db_path)
 
     results = train_all_models(
@@ -111,15 +120,16 @@ def test_train_all_models_logs_three_comparable_runs(tmp_path: Path) -> None:
         test_size=0.2,
         random_state=42,
         db_path=db_path,
-        tracking_dir=mlruns_dir,
+        tracking_uri=tracking_uri,
+        artifact_location=artifact_location,
     )
 
     assert [r.model_name for r in results] == list(SUPPORTED_MODELS)
 
-    client = MlflowClient(tracking_uri=mlruns_dir.resolve().as_uri())
+    client = MlflowClient(tracking_uri=tracking_uri)
     runs = {r.model_name: client.get_run(r.run_id) for r in results}
 
-    for model_name, run in runs.items():
+    for run in runs.values():
         assert run.data.tags["feature_version"] == "v1"
         assert run.data.params["random_state"] == "42"
         assert run.data.params["test_size"] == "0.2"
@@ -135,7 +145,7 @@ def test_train_all_models_logs_three_comparable_runs(tmp_path: Path) -> None:
 def test_train_model_accepts_custom_estimator_instance(tmp_path: Path) -> None:
     """Permite pasar un estimador instanciado directamente como argumento."""
     db_path = tmp_path / "feature_store.duckdb"
-    mlruns_dir = tmp_path / "mlruns"
+    tracking_uri, artifact_location = _temp_mlflow_config(tmp_path)
     write_features(_synthetic_feature_table(), version="v2", db_path=db_path)
 
     custom_estimator = LogisticRegression(max_iter=200, random_state=42)
@@ -143,7 +153,8 @@ def test_train_model_accepts_custom_estimator_instance(tmp_path: Path) -> None:
         model=custom_estimator,
         feature_version="v2",
         db_path=db_path,
-        tracking_dir=mlruns_dir,
+        tracking_uri=tracking_uri,
+        artifact_location=artifact_location,
     )
 
     assert result.model_name == "LogisticRegression"
@@ -154,7 +165,7 @@ def test_train_model_accepts_custom_estimator_instance(tmp_path: Path) -> None:
 def test_train_model_raises_for_unsupported_model_name(tmp_path: Path) -> None:
     """Lanza ValueError si se solicita un nombre de modelo no soportado."""
     db_path = tmp_path / "feature_store.duckdb"
-    mlruns_dir = tmp_path / "mlruns"
+    tracking_uri, artifact_location = _temp_mlflow_config(tmp_path)
     write_features(_synthetic_feature_table(), version="v1", db_path=db_path)
 
     with pytest.raises(ValueError, match="Modelo no soportado"):
@@ -162,5 +173,6 @@ def test_train_model_raises_for_unsupported_model_name(tmp_path: Path) -> None:
             model="unsupported_model",
             feature_version="v1",
             db_path=db_path,
-            tracking_dir=mlruns_dir,
+            tracking_uri=tracking_uri,
+            artifact_location=artifact_location,
         )

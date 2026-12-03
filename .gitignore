@@ -1,6 +1,8 @@
 # Data and ML artifacts
 data/
 mlruns/
+mlflow.db
+mlflow.db-*
 
 # Virtual environments
 .venv/

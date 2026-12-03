@@ -1,4 +1,4 @@
-"""Optimización de hiperparámetros con Optuna y runs anidados en MLflow."""
+"""Optimización de hiperparámetros con Optuna y runs anidados en MLflow (SQLite)."""
 
 import argparse
 from dataclasses import dataclass
@@ -15,14 +15,16 @@ from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 from xgboost import XGBClassifier
 
+from src.config import (
+    MLFLOW_EXPERIMENT_NAME,
+    MLFLOW_TRACKING_URI,
+    configure_mlflow,
+)
 from src.features.feature_store import DEFAULT_DB_PATH, read_features
 from src.models.train import (
-    DEFAULT_MLRUNS_DIR,
     DEFAULT_RANDOM_STATE,
     DEFAULT_TEST_SIZE,
-    EXPERIMENT_NAME,
     compute_scale_pos_weight,
-    configure_mlflow,
     evaluate_model,
     split_features_and_target,
     split_train_test,
@@ -223,8 +225,9 @@ def tune_xgboost(
     test_size: float = DEFAULT_TEST_SIZE,
     random_state: int = DEFAULT_RANDOM_STATE,
     db_path: Path | str = DEFAULT_DB_PATH,
-    tracking_dir: Path | str = DEFAULT_MLRUNS_DIR,
-    experiment_name: str = EXPERIMENT_NAME,
+    tracking_uri: str = MLFLOW_TRACKING_URI,
+    experiment_name: str = MLFLOW_EXPERIMENT_NAME,
+    artifact_location: str | None = None,
 ) -> TuneResult:
     """Optimiza XGBoost con Optuna, registra runs anidados y loguea un run final."""
     df = read_features(version=feature_version, db_path=db_path)
@@ -233,7 +236,11 @@ def tune_xgboost(
         X, y, test_size=test_size, random_state=random_state
     )
 
-    configure_mlflow(tracking_dir=tracking_dir, experiment_name=experiment_name)
+    configure_mlflow(
+        tracking_uri=tracking_uri,
+        experiment_name=experiment_name,
+        artifact_location=artifact_location,
+    )
     optuna.logging.set_verbosity(optuna.logging.WARNING)
 
     parent_run_id, best_params, best_cv_roc_auc = _run_optuna_study(
@@ -274,7 +281,7 @@ def tune_xgboost(
 def _parse_args() -> argparse.Namespace:
     """Parsea argumentos CLI para ejecutar la optimización con Optuna."""
     parser = argparse.ArgumentParser(
-        description="Optimiza XGBoost con Optuna, CV estratificada y MLflow."
+        description="Optimiza XGBoost con Optuna, CV estratificada y MLflow (SQLite)."
     )
     parser.add_argument(
         "--feature-version",
@@ -306,23 +313,22 @@ def _parse_args() -> argparse.Namespace:
         help="Semilla fija para reproducibilidad (por defecto: 42).",
     )
     parser.add_argument(
-        "--tracking-dir",
-        default=str(DEFAULT_MLRUNS_DIR),
-        help="Carpeta local de MLflow (por defecto: ./mlruns).",
+        "--tracking-uri",
+        default=MLFLOW_TRACKING_URI,
+        help=f"URI de tracking MLflow (por defecto: {MLFLOW_TRACKING_URI}).",
     )
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = _parse_args()
-    tracking_dir = Path(args.tracking_dir)
     result = tune_xgboost(
         feature_version=args.feature_version,
         n_trials=args.n_trials,
         cv_folds=args.cv_folds,
         test_size=args.test_size,
         random_state=args.random_state,
-        tracking_dir=tracking_dir,
+        tracking_uri=args.tracking_uri,
     )
     print(f"Run ID padre (estudio Optuna): {result.parent_run_id}")
     print(f"Run ID final (mejor modelo):   {result.final_run_id}")
@@ -333,4 +339,4 @@ if __name__ == "__main__":
     print("Mejores parámetros:")
     for param_name, param_value in result.best_params.items():
         print(f"  {param_name}: {param_value}")
-    print(f"\nRuns guardados en: {tracking_dir.resolve()} (experimento: '{EXPERIMENT_NAME}')")
+    print(f"\nRuns guardados en: {args.tracking_uri} (experimento: '{MLFLOW_EXPERIMENT_NAME}')")

@@ -1,8 +1,7 @@
-"""Entrenamiento de modelos de churn con tracking local en MLflow."""
+"""Entrenamiento de modelos de churn con tracking local en MLflow (SQLite)."""
 
 import argparse
 from dataclasses import dataclass
-import os
 from pathlib import Path
 from typing import Any
 
@@ -20,11 +19,15 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
+from src.config import (
+    MLFLOW_EXPERIMENT_NAME,
+    MLFLOW_TRACKING_URI,
+    configure_mlflow,
+)
 from src.data.load_data import TARGET_COLUMN
 from src.features.feature_store import DEFAULT_DB_PATH, read_features
 
-EXPERIMENT_NAME = "forjaml-churn"
-DEFAULT_MLRUNS_DIR = Path("./mlruns")
+EXPERIMENT_NAME = MLFLOW_EXPERIMENT_NAME
 DEFAULT_TEST_SIZE = 0.2
 DEFAULT_RANDOM_STATE = 42
 SUPPORTED_MODELS: tuple[str, ...] = (
@@ -190,20 +193,6 @@ def _extract_loggable_params(
     return params
 
 
-def configure_mlflow(
-    tracking_dir: Path | str,
-    experiment_name: str,
-) -> str:
-    """Configura el tracking local de MLflow en mlruns/ y activa el experimento."""
-    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
-    tracking_path = Path(tracking_dir).resolve()
-    tracking_path.mkdir(parents=True, exist_ok=True)
-    tracking_uri = tracking_path.as_uri()
-    mlflow.set_tracking_uri(tracking_uri)
-    mlflow.set_experiment(experiment_name)
-    return tracking_uri
-
-
 def _fit_and_log_run(
     model: str | BaseEstimator,
     X_train: pd.DataFrame,
@@ -261,8 +250,9 @@ def train_model(
     test_size: float = DEFAULT_TEST_SIZE,
     random_state: int = DEFAULT_RANDOM_STATE,
     db_path: Path | str = DEFAULT_DB_PATH,
-    tracking_dir: Path | str = DEFAULT_MLRUNS_DIR,
+    tracking_uri: str = MLFLOW_TRACKING_URI,
     experiment_name: str = EXPERIMENT_NAME,
+    artifact_location: str | None = None,
 ) -> TrainResult:
     """Entrena un modelo desde el feature store y registra la corrida en MLflow."""
     df = read_features(version=feature_version, db_path=db_path)
@@ -271,7 +261,11 @@ def train_model(
         X, y, test_size=test_size, random_state=random_state
     )
     scale_pos_weight = compute_scale_pos_weight(y_train)
-    configure_mlflow(tracking_dir=tracking_dir, experiment_name=experiment_name)
+    configure_mlflow(
+        tracking_uri=tracking_uri,
+        experiment_name=experiment_name,
+        artifact_location=artifact_location,
+    )
 
     return _fit_and_log_run(
         model=model,
@@ -291,8 +285,9 @@ def train_all_models(
     test_size: float = DEFAULT_TEST_SIZE,
     random_state: int = DEFAULT_RANDOM_STATE,
     db_path: Path | str = DEFAULT_DB_PATH,
-    tracking_dir: Path | str = DEFAULT_MLRUNS_DIR,
+    tracking_uri: str = MLFLOW_TRACKING_URI,
     experiment_name: str = EXPERIMENT_NAME,
+    artifact_location: str | None = None,
 ) -> list[TrainResult]:
     """Entrena los tres modelos con exactamente el mismo split y semilla para compararlos."""
     df = read_features(version=feature_version, db_path=db_path)
@@ -301,7 +296,11 @@ def train_all_models(
         X, y, test_size=test_size, random_state=random_state
     )
     scale_pos_weight = compute_scale_pos_weight(y_train)
-    configure_mlflow(tracking_dir=tracking_dir, experiment_name=experiment_name)
+    configure_mlflow(
+        tracking_uri=tracking_uri,
+        experiment_name=experiment_name,
+        artifact_location=artifact_location,
+    )
 
     return [
         _fit_and_log_run(
@@ -338,7 +337,7 @@ def _print_results_summary(results: list[TrainResult]) -> None:
 def _parse_args() -> argparse.Namespace:
     """Parsea argumentos CLI para ejecutar uno o todos los modelos."""
     parser = argparse.ArgumentParser(
-        description="Entrena modelos de churn usando features versionadas y MLflow."
+        description="Entrena modelos de churn usando features versionadas y MLflow (SQLite)."
     )
     parser.add_argument(
         "--model",
@@ -370,22 +369,21 @@ def _parse_args() -> argparse.Namespace:
         help="Semilla fija para reproducibilidad (por defecto: 42).",
     )
     parser.add_argument(
-        "--tracking-dir",
-        default=str(DEFAULT_MLRUNS_DIR),
-        help="Carpeta local de MLflow (por defecto: ./mlruns).",
+        "--tracking-uri",
+        default=MLFLOW_TRACKING_URI,
+        help=f"URI de tracking MLflow (por defecto: {MLFLOW_TRACKING_URI}).",
     )
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = _parse_args()
-    tracking_dir = Path(args.tracking_dir)
     if args.train_all:
         all_results = train_all_models(
             feature_version=args.feature_version,
             test_size=args.test_size,
             random_state=args.random_state,
-            tracking_dir=tracking_dir,
+            tracking_uri=args.tracking_uri,
         )
         _print_results_summary(all_results)
     else:
@@ -394,7 +392,7 @@ if __name__ == "__main__":
             feature_version=args.feature_version,
             test_size=args.test_size,
             random_state=args.random_state,
-            tracking_dir=tracking_dir,
+            tracking_uri=args.tracking_uri,
         )
         _print_results_summary([single_result])
-    print(f"\nRuns guardados en: {tracking_dir.resolve()} (experimento: '{EXPERIMENT_NAME}')")
+    print(f"\nRuns guardados en: {args.tracking_uri} (experimento: '{EXPERIMENT_NAME}')")
