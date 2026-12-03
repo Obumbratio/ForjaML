@@ -190,7 +190,7 @@ def _extract_loggable_params(
     return params
 
 
-def _configure_mlflow(
+def configure_mlflow(
     tracking_dir: Path | str,
     experiment_name: str,
 ) -> str:
@@ -271,7 +271,7 @@ def train_model(
         X, y, test_size=test_size, random_state=random_state
     )
     scale_pos_weight = compute_scale_pos_weight(y_train)
-    _configure_mlflow(tracking_dir=tracking_dir, experiment_name=experiment_name)
+    configure_mlflow(tracking_dir=tracking_dir, experiment_name=experiment_name)
 
     return _fit_and_log_run(
         model=model,
@@ -301,7 +301,7 @@ def train_all_models(
         X, y, test_size=test_size, random_state=random_state
     )
     scale_pos_weight = compute_scale_pos_weight(y_train)
-    _configure_mlflow(tracking_dir=tracking_dir, experiment_name=experiment_name)
+    configure_mlflow(tracking_dir=tracking_dir, experiment_name=experiment_name)
 
     return [
         _fit_and_log_run(
