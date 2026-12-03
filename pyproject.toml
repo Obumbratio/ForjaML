@@ -1,0 +1,23 @@
+[project]
+name = "forjaml"
+version = "0.1.0"
+description = "Pipeline de Machine Learning para predicción de Telco Customer Churn."
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "duckdb>=1.1.0",
+    "mlflow>=2.16.0",
+    "pandas>=2.2.0",
+    "pyarrow>=17.0.0",
+    "scikit-learn>=1.5.0",
+    "xgboost>=2.1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

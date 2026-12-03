@@ -1,0 +1,22 @@
+# Data and ML artifacts
+data/
+mlruns/
+
+# Virtual environments
+.venv/
+.venv
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
