@@ -17,6 +17,9 @@ STAGING_ALIAS = "staging"
 PREDICTION_THRESHOLD_ENV_VAR = "FORJAML_THRESHOLD"
 DEFAULT_PREDICTION_THRESHOLD = 0.5
 
+PREDICTION_LOG_ENV_VAR = "FORJAML_PREDICTION_LOG"
+DEFAULT_PREDICTION_LOG_PATH = Path("logs/predictions.jsonl")
+
 
 def get_app_version() -> str:
     """Devuelve la versión instalada del paquete forjaml o el valor de respaldo."""
@@ -44,6 +47,14 @@ def get_prediction_threshold() -> float:
             f"{PREDICTION_THRESHOLD_ENV_VAR} debe estar entre 0.0 y 1.0, se recibió: {threshold}"
         )
     return threshold
+
+
+def get_prediction_log_path() -> Path:
+    """Lee la ruta del archivo JSONL de predicciones desde FORJAML_PREDICTION_LOG."""
+    raw_path = os.getenv(PREDICTION_LOG_ENV_VAR)
+    if raw_path is None or not raw_path.strip():
+        return DEFAULT_PREDICTION_LOG_PATH
+    return Path(raw_path.strip())
 
 
 def sqlite_uri_from_path(db_path: Path | str) -> str:

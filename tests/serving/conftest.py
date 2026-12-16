@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -40,20 +41,26 @@ def fake_loaded_model() -> LoadedModel:
 
 
 @pytest.fixture
-def client(fake_loaded_model: LoadedModel) -> Iterator[TestClient]:
-    """Cliente FastAPI con lifespan ejecutado y modelo cargado."""
-    app = create_app(model_loader=lambda: fake_loaded_model)
+def client(fake_loaded_model: LoadedModel, tmp_path: Path) -> Iterator[TestClient]:
+    """Cliente FastAPI con lifespan ejecutado, modelo cargado y log en tmp_path."""
+    app = create_app(
+        model_loader=lambda: fake_loaded_model,
+        prediction_log_path=tmp_path / "predictions.jsonl",
+    )
     with TestClient(app) as test_client:
         yield test_client
 
 
 @pytest.fixture
-def client_without_model() -> Iterator[TestClient]:
+def client_without_model(tmp_path: Path) -> Iterator[TestClient]:
     """Cliente FastAPI cuyo loader falla en el arranque para probar estado degradado."""
 
     def _failing_loader() -> LoadedModel:
         raise RuntimeError("Fallo simulado al conectar con el Model Registry")
 
-    app = create_app(model_loader=_failing_loader)
+    app = create_app(
+        model_loader=_failing_loader,
+        prediction_log_path=tmp_path / "predictions.jsonl",
+    )
     with TestClient(app) as test_client:
         yield test_client
