@@ -1,5 +1,5 @@
 # Data and ML artifacts
-data/
+/data/
 mlruns/
 mlflow.db
 mlflow.db-*
