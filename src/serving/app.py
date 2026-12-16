@@ -3,17 +3,56 @@
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 import logging
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
 
 from src.config import get_app_version, get_prediction_threshold
 from src.features.build_features import get_expected_feature_columns
 from src.serving.model_loader import LoadedModel, load_model_from_registry
-from src.serving.schemas import HealthResponse, ModelInfoResponse
+from src.serving.preprocess import request_to_features
+from src.serving.schemas import (
+    ChurnPredictionRequest,
+    ChurnPredictionResponse,
+    HealthResponse,
+    ModelInfoResponse,
+)
 
 logger = logging.getLogger(__name__)
 
 API_TITLE = "ForjaML Churn API"
+PROBABILITY_DECIMALS = 4
+
+
+def _get_loaded_model_or_503(request: Request) -> LoadedModel:
+    """Obtiene el modelo cargado desde app.state o lanza HTTP 503."""
+    loaded: LoadedModel | None = getattr(request.app.state, "model", None)
+    if loaded is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Modelo no disponible en memoria.",
+        )
+    return loaded
+
+
+def _build_prediction_response(
+    churn_probability: float,
+    threshold: float,
+    model_version: str,
+) -> ChurnPredictionResponse:
+    """Construye la respuesta de predicción con probabilidades redondeadas a 4 decimales."""
+    prediction: Literal[0, 1] = 1 if churn_probability >= threshold else 0
+    label: Literal["churn", "no_churn"] = "churn" if prediction == 1 else "no_churn"
+    confidence = max(churn_probability, 1.0 - churn_probability)
+
+    return ChurnPredictionResponse(
+        prediction=prediction,
+        label=label,
+        churn_probability=round(churn_probability, PROBABILITY_DECIMALS),
+        confidence=round(confidence, PROBABILITY_DECIMALS),
+        threshold=threshold,
+        model_version=model_version,
+    )
 
 
 def create_app(
@@ -50,12 +89,7 @@ def create_app(
     @application.get("/model-info", response_model=ModelInfoResponse)
     def model_info(request: Request) -> ModelInfoResponse:
         """Devuelve metadatos del modelo cargado, conteo de features y umbral activo."""
-        loaded: LoadedModel | None = getattr(request.app.state, "model", None)
-        if loaded is None:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Modelo no disponible en memoria.",
-            )
+        loaded = _get_loaded_model_or_503(request)
         return ModelInfoResponse(
             model_name=loaded.model_name,
             model_alias=loaded.model_alias,
@@ -64,6 +98,22 @@ def create_app(
             feature_count=len(get_expected_feature_columns()),
             threshold=get_prediction_threshold(),
             loaded_at=loaded.loaded_at,
+        )
+
+    @application.post("/predict", response_model=ChurnPredictionResponse)
+    def predict(
+        payload: ChurnPredictionRequest,
+        request: Request,
+    ) -> ChurnPredictionResponse:
+        """Calcula la probabilidad y etiqueta de churn para un cliente individual."""
+        loaded = _get_loaded_model_or_503(request)
+        features = request_to_features(payload)
+        churn_probability = float(loaded.model.predict_proba(features)[:, 1][0])
+        threshold = get_prediction_threshold()
+        return _build_prediction_response(
+            churn_probability=churn_probability,
+            threshold=threshold,
+            model_version=loaded.model_version,
         )
 
     return application
