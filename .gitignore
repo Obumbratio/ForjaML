@@ -3,6 +3,7 @@ data/
 mlruns/
 mlflow.db
 mlflow.db-*
+logs/
 
 # Virtual environments
 .venv/
