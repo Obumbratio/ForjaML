@@ -20,6 +20,12 @@ DEFAULT_PREDICTION_THRESHOLD = 0.5
 PREDICTION_LOG_ENV_VAR = "FORJAML_PREDICTION_LOG"
 DEFAULT_PREDICTION_LOG_PATH = Path("logs/predictions.jsonl")
 
+CORS_ORIGINS_ENV_VAR = "FORJAML_CORS_ORIGINS"
+DEFAULT_CORS_ORIGINS = "http://localhost:3000,http://localhost:8501"
+
+LOG_LEVEL_ENV_VAR = "FORJAML_LOG_LEVEL"
+DEFAULT_LOG_LEVEL = "INFO"
+
 
 def get_app_version() -> str:
     """Devuelve la versión instalada del paquete forjaml o el valor de respaldo."""
@@ -55,6 +61,20 @@ def get_prediction_log_path() -> Path:
     if raw_path is None or not raw_path.strip():
         return DEFAULT_PREDICTION_LOG_PATH
     return Path(raw_path.strip())
+
+
+def get_cors_origins() -> list[str]:
+    """Devuelve la lista de orígenes CORS permitidos desde FORJAML_CORS_ORIGINS."""
+    raw_origins = os.getenv(CORS_ORIGINS_ENV_VAR, DEFAULT_CORS_ORIGINS)
+    return [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
+
+
+def get_log_level() -> str:
+    """Lee el nivel de logging desde FORJAML_LOG_LEVEL (default INFO)."""
+    raw_level = os.getenv(LOG_LEVEL_ENV_VAR)
+    if raw_level is None or not raw_level.strip():
+        return DEFAULT_LOG_LEVEL
+    return raw_level.strip().upper()
 
 
 def sqlite_uri_from_path(db_path: Path | str) -> str:

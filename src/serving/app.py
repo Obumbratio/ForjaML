@@ -6,7 +6,6 @@ import logging
 from pathlib import Path
 import time
 from typing import Literal
-from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
 
@@ -16,6 +15,7 @@ from src.config import (
     get_prediction_threshold,
 )
 from src.features.build_features import get_expected_feature_columns
+from src.serving.middleware import register_middlewares
 from src.serving.model_loader import LoadedModel, load_model_from_registry
 from src.serving.prediction_log import PredictionLogger
 from src.serving.preprocess import request_to_features
@@ -85,6 +85,7 @@ def create_app(
         version=get_app_version(),
         lifespan=lifespan,
     )
+    register_middlewares(application)
     resolved_log_path = (
         prediction_log_path
         if prediction_log_path is not None
@@ -135,7 +136,7 @@ def create_app(
             model_version=loaded.model_version,
         )
 
-        request_id = getattr(request.state, "request_id", None) or str(uuid4())
+        request_id = request.state.request_id
         request.app.state.prediction_logger.log_prediction(
             request_id=request_id,
             model_version=loaded.model_version,
