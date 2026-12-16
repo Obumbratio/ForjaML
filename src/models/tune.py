@@ -6,11 +6,11 @@ from pathlib import Path
 from typing import Any
 
 import mlflow
-from mlflow.models import infer_signature
 import mlflow.sklearn
 import numpy as np
 import optuna
 import pandas as pd
+from mlflow.models import infer_signature
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 from xgboost import XGBClassifier

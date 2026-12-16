@@ -1,8 +1,8 @@
 """Middlewares de CORS, request logging, configuración de logging y manejo uniforme de errores."""
 
-from collections.abc import Awaitable, Callable
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response, status

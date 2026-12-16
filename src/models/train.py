@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import Any
 
 import mlflow
-from mlflow.models import infer_signature
 import mlflow.sklearn
 import numpy as np
 import pandas as pd
+from mlflow.models import infer_signature
 from sklearn.base import BaseEstimator
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
@@ -321,9 +321,7 @@ def train_all_models(
 def _print_results_summary(results: list[TrainResult]) -> None:
     """Imprime un resumen tabular ordenado por ROC-AUC descendente."""
     ordered = sorted(results, key=lambda r: r.metrics["roc_auc"], reverse=True)
-    header = (
-        f"{'Modelo':<22} {'ROC-AUC':>8} {'F1':>8} {'Precision':>10} {'Recall':>8}  Run ID"
-    )
+    header = f"{'Modelo':<22} {'ROC-AUC':>8} {'F1':>8} {'Precision':>10} {'Recall':>8}  Run ID"
     print(header)
     print("-" * len(header))
     for res in ordered:

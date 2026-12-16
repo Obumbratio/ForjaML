@@ -1,12 +1,12 @@
 """Pruebas unitarias para los schemas Pydantic v2 de src.serving.schemas."""
 
-from datetime import datetime, timezone
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import get_args
 
-from pydantic import ValidationError
 import pytest
+from pydantic import ValidationError
 
 from src.features.build_features import CATEGORICAL_CATEGORIES
 from src.serving.schemas import (
@@ -99,6 +99,6 @@ def test_response_and_metadata_schemas_validate() -> None:
         run_id="abc123",
         feature_count=48,
         threshold=0.5,
-        loaded_at=datetime.now(timezone.utc),
+        loaded_at=datetime.now(UTC),
     )
     assert info.feature_count == 48

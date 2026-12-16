@@ -2,10 +2,10 @@
 
 from pathlib import Path
 
-from mlflow.models import get_model_info
-from mlflow.tracking import MlflowClient
 import numpy as np
 import pandas as pd
+from mlflow.models import get_model_info
+from mlflow.tracking import MlflowClient
 
 from src.config import MLFLOW_EXPERIMENT_NAME, sqlite_uri_from_path
 from src.features.feature_store import ID_INDEX_NAME, write_features

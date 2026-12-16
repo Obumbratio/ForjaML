@@ -2,8 +2,8 @@
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -36,9 +36,11 @@ def _check_model_info(client: httpx.Client) -> tuple[bool, str]:
     if response.status_code != 200:
         return False, f"HTTP {response.status_code}: {response.text}"
     body = response.json()
-    ok = bool(body.get("model_name")) and bool(body.get("model_version")) and int(
-        body.get("feature_count", 0)
-    ) > 0
+    ok = (
+        bool(body.get("model_name"))
+        and bool(body.get("model_version"))
+        and int(body.get("feature_count", 0)) > 0
+    )
     return (
         ok,
         f"{body.get('model_name')}@{body.get('model_alias')} v{body.get('model_version')} "

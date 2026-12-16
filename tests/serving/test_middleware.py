@@ -1,13 +1,13 @@
 """Pruebas para CORS, request logging middleware y manejo uniforme de errores."""
 
-from datetime import datetime, timezone
 import json
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
 from src.config import REGISTERED_MODEL_NAME, STAGING_ALIAS
 from src.serving.app import create_app
@@ -149,7 +149,7 @@ def test_unhandled_exception_returns_500_internal_error_without_traceback(
         model_alias=STAGING_ALIAS,
         model_version="test-boom",
         run_id="run-boom",
-        loaded_at=datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc),
+        loaded_at=datetime(2026, 1, 1, 12, 0, tzinfo=UTC),
     )
     app = create_app(
         model_loader=lambda: exploding_loaded,

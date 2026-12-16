@@ -1,16 +1,16 @@
 """Pruebas unitarias para src.serving.model_loader sobre MLflow SQLite temporal."""
 
-from datetime import timezone
 import logging
+from datetime import UTC
 from pathlib import Path
 
 import mlflow
-from mlflow.models import infer_signature
 import mlflow.sklearn
-from mlflow.tracking import MlflowClient
 import numpy as np
 import pandas as pd
 import pytest
+from mlflow.models import infer_signature
+from mlflow.tracking import MlflowClient
 from sklearn.linear_model import LogisticRegression
 
 from src.config import (
@@ -95,7 +95,7 @@ def test_load_model_from_registry_uses_env_var_and_returns_probabilistic_model(
     assert loaded.model_alias == STAGING_ALIAS
     assert loaded.model_version == staging_registry["version"]
     assert loaded.run_id == staging_registry["run_id"]
-    assert loaded.loaded_at.tzinfo == timezone.utc
+    assert loaded.loaded_at.tzinfo == UTC
     assert callable(getattr(loaded.model, "predict_proba", None))
 
     probas = loaded.model.predict_proba(staging_registry["sample_X"])

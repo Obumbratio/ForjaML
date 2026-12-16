@@ -5,10 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 DEFAULT_RAW_DATA_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "data"
-    / "raw"
-    / "WA_Fn-UseC_-Telco-Customer-Churn.csv"
+    Path(__file__).resolve().parents[2] / "data" / "raw" / "WA_Fn-UseC_-Telco-Customer-Churn.csv"
 )
 
 TARGET_COLUMN = "Churn"
@@ -29,9 +26,7 @@ def convert_total_charges(df: pd.DataFrame) -> pd.DataFrame:
     cleaned = df.copy()
     if TOTAL_CHARGES_COLUMN not in cleaned.columns:
         raise KeyError(f"Falta la columna requerida: {TOTAL_CHARGES_COLUMN}")
-    cleaned[TOTAL_CHARGES_COLUMN] = pd.to_numeric(
-        cleaned[TOTAL_CHARGES_COLUMN], errors="coerce"
-    )
+    cleaned[TOTAL_CHARGES_COLUMN] = pd.to_numeric(cleaned[TOTAL_CHARGES_COLUMN], errors="coerce")
     return cleaned
 
 

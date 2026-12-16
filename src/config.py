@@ -1,7 +1,7 @@
 """Configuración centralizada de MLflow y serving para ForjaML."""
 
-from importlib.metadata import PackageNotFoundError, version
 import os
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 import mlflow

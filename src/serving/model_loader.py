@@ -1,14 +1,14 @@
 """Carga del modelo registrado desde MLflow Model Registry para serving."""
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
 import logging
 import os
 import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from mlflow.exceptions import MlflowException
 import mlflow.sklearn
+from mlflow.exceptions import MlflowException
 from mlflow.tracking import MlflowClient
 
 from src.config import (
@@ -90,7 +90,7 @@ def load_model_from_registry(
     raw_model = mlflow.sklearn.load_model(model_uri)
     model = _validate_probabilistic_model(raw_model, model_uri)
 
-    loaded_at = datetime.now(timezone.utc)
+    loaded_at = datetime.now(UTC)
     elapsed_ms = (time.perf_counter() - start) * 1000.0
     logger.info(
         "Modelo cargado desde MLflow: %s@%s (version=%s, run_id=%s) en %.1f ms",
