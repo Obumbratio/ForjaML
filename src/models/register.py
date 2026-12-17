@@ -13,6 +13,7 @@ from src.config import (
     MLFLOW_TRACKING_URI,
     REGISTERED_MODEL_NAME,
     STAGING_ALIAS,
+    get_mlflow_tracking_uri,
 )
 
 SELECTION_METRIC = "roc_auc"
@@ -107,8 +108,8 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--tracking-uri",
-        default=MLFLOW_TRACKING_URI,
-        help=f"URI de tracking MLflow (por defecto: {MLFLOW_TRACKING_URI}).",
+        default=get_mlflow_tracking_uri(),
+        help=f"URI de MLflow (default: MLFLOW_TRACKING_URI o {MLFLOW_TRACKING_URI}).",
     )
     parser.add_argument(
         "--experiment-name",

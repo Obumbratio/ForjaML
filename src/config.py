@@ -9,6 +9,7 @@ import mlflow
 PACKAGE_NAME = "forjaml"
 FALLBACK_APP_VERSION = "0.1.0"
 
+MLFLOW_TRACKING_URI_ENV_VAR = "MLFLOW_TRACKING_URI"
 MLFLOW_TRACKING_URI = "sqlite:///mlflow.db"
 MLFLOW_EXPERIMENT_NAME = "forjaml-churn"
 REGISTERED_MODEL_NAME = "forjaml-churn"
@@ -82,6 +83,19 @@ def sqlite_uri_from_path(db_path: Path | str) -> str:
     return f"sqlite:///{Path(db_path).resolve().as_posix()}"
 
 
+def get_mlflow_tracking_uri() -> str:
+    """Lee la URI de tracking de MLflow desde MLFLOW_TRACKING_URI o usa el default local."""
+    env_uri = os.getenv(MLFLOW_TRACKING_URI_ENV_VAR)
+    if env_uri is None or not env_uri.strip():
+        return MLFLOW_TRACKING_URI
+    return env_uri.strip()
+
+
+def _is_remote_tracking_uri(tracking_uri: str) -> bool:
+    """Indica si el tracking URI apunta a un servidor MLflow remoto por HTTP/HTTPS."""
+    return tracking_uri.startswith(("http://", "https://"))
+
+
 def configure_mlflow(
     tracking_uri: str = MLFLOW_TRACKING_URI,
     experiment_name: str = MLFLOW_EXPERIMENT_NAME,
@@ -89,7 +103,11 @@ def configure_mlflow(
 ) -> str:
     """Configura la URI de tracking de MLflow y activa o crea el experimento."""
     mlflow.set_tracking_uri(tracking_uri)
-    if artifact_location is not None and mlflow.get_experiment_by_name(experiment_name) is None:
+    if (
+        artifact_location is not None
+        and not _is_remote_tracking_uri(tracking_uri)
+        and mlflow.get_experiment_by_name(experiment_name) is None
+    ):
         mlflow.create_experiment(name=experiment_name, artifact_location=artifact_location)
     mlflow.set_experiment(experiment_name)
     return tracking_uri

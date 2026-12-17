@@ -23,6 +23,7 @@ from src.config import (
     MLFLOW_EXPERIMENT_NAME,
     MLFLOW_TRACKING_URI,
     configure_mlflow,
+    get_mlflow_tracking_uri,
 )
 from src.data.load_data import TARGET_COLUMN
 from src.features.feature_store import DEFAULT_DB_PATH, read_features
@@ -368,8 +369,8 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--tracking-uri",
-        default=MLFLOW_TRACKING_URI,
-        help=f"URI de tracking MLflow (por defecto: {MLFLOW_TRACKING_URI}).",
+        default=get_mlflow_tracking_uri(),
+        help=f"URI de MLflow (default: MLFLOW_TRACKING_URI o {MLFLOW_TRACKING_URI}).",
     )
     return parser.parse_args()
 
