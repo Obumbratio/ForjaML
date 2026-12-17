@@ -1,13 +1,13 @@
 """Fixtures compartidas para las pruebas de la API de serving."""
 
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi.testclient import TestClient
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from src.config import REGISTERED_MODEL_NAME, STAGING_ALIAS
 from src.serving.app import create_app
@@ -36,7 +36,7 @@ def fake_loaded_model() -> LoadedModel:
         model_alias=STAGING_ALIAS,
         model_version="test-1",
         run_id="test-run-001",
-        loaded_at=datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc),
+        loaded_at=datetime(2026, 1, 1, 12, 0, tzinfo=UTC),
     )
 
 

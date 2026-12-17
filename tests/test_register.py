@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from mlflow.tracking import MlflowClient
 import numpy as np
 import pandas as pd
+from mlflow.tracking import MlflowClient
 
 from src.config import REGISTERED_MODEL_NAME, STAGING_ALIAS, sqlite_uri_from_path
 from src.features.feature_store import ID_INDEX_NAME, write_features

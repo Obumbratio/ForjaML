@@ -1,10 +1,10 @@
 """Aplicación FastAPI para el servicio de predicción de churn de ForjaML."""
 
+import logging
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-import logging
 from pathlib import Path
-import time
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
@@ -87,9 +87,7 @@ def create_app(
     )
     register_middlewares(application)
     resolved_log_path = (
-        prediction_log_path
-        if prediction_log_path is not None
-        else get_prediction_log_path()
+        prediction_log_path if prediction_log_path is not None else get_prediction_log_path()
     )
     application.state.prediction_logger = PredictionLogger(resolved_log_path)
 

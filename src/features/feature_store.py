@@ -1,6 +1,6 @@
 """Feature store local basado en DuckDB con versionado de features."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
@@ -45,16 +45,14 @@ def _prepare_payload(df: pd.DataFrame, version: str) -> pd.DataFrame:
     feature_cols = list(payload.columns)
     payload["customer_id"] = customer_ids
     payload["feature_version"] = version
-    payload["created_at"] = datetime.now(timezone.utc)
+    payload["created_at"] = datetime.now(UTC)
 
     return payload[[*METADATA_COLUMNS, *feature_cols]].reset_index(drop=True)
 
 
 def _sync_table_schema(con: duckdb.DuckDBPyConnection) -> None:
     """Agrega en la tabla destino cualquier columna nueva presente en staged_features."""
-    existing_cols = {
-        row[0] for row in con.execute(f"DESCRIBE {FEATURES_TABLE}").fetchall()
-    }
+    existing_cols = {row[0] for row in con.execute(f"DESCRIBE {FEATURES_TABLE}").fetchall()}
     staged_cols = con.execute("DESCRIBE staged_features").fetchall()
     for col_name, col_type, *_ in staged_cols:
         if col_name not in existing_cols:
@@ -81,18 +79,14 @@ def write_features(
         con.execute("BEGIN TRANSACTION")
         try:
             if not _table_exists(con):
-                con.execute(
-                    f"CREATE TABLE {FEATURES_TABLE} AS SELECT * FROM staged_features"
-                )
+                con.execute(f"CREATE TABLE {FEATURES_TABLE} AS SELECT * FROM staged_features")
             else:
                 _sync_table_schema(con)
                 con.execute(
                     f"DELETE FROM {FEATURES_TABLE} WHERE feature_version = ?",
                     [normalized_version],
                 )
-                con.execute(
-                    f"INSERT INTO {FEATURES_TABLE} BY NAME SELECT * FROM staged_features"
-                )
+                con.execute(f"INSERT INTO {FEATURES_TABLE} BY NAME SELECT * FROM staged_features")
             con.execute("COMMIT")
         except Exception:
             con.execute("ROLLBACK")
@@ -111,9 +105,7 @@ def read_features(
 
     with duckdb.connect(str(path), read_only=True) as con:
         if not _table_exists(con):
-            raise ValueError(
-                f"Versión no encontrada en el feature store: {normalized_version}"
-            )
+            raise ValueError(f"Versión no encontrada en el feature store: {normalized_version}")
         result = con.execute(
             f"SELECT * FROM {FEATURES_TABLE} WHERE feature_version = ?",
             [normalized_version],
@@ -138,8 +130,7 @@ def list_versions(db_path: Path | str = DEFAULT_DB_PATH) -> list[str]:
         if not _table_exists(con):
             return []
         rows = con.execute(
-            f"SELECT DISTINCT feature_version FROM {FEATURES_TABLE} "
-            "ORDER BY feature_version ASC"
+            f"SELECT DISTINCT feature_version FROM {FEATURES_TABLE} ORDER BY feature_version ASC"
         ).fetchall()
 
     return [str(row[0]) for row in rows]

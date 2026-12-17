@@ -1,0 +1,102 @@
+name: Deploy
+
+# Se dispara al hacer push a main (omitiendo solo docs/Markdown) o de forma manual
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+# Evita despliegues simultáneos sin cancelar uno ya en curso
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+# Permisos mínimos: lectura de código y escritura de paquetes en GHCR
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # Construye la imagen Docker de la API y la publica en GitHub Container Registry (GHCR)
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # GHCR exige nombres de imagen en minúsculas (el owner contiene mayúsculas)
+      - name: Nombre de imagen en minúsculas
+        shell: bash
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: echo "IMAGE=ghcr.io/${OWNER,,}/forjaml-api" >> "$GITHUB_ENV"
+
+      # Configura Buildx para builds con caché en GitHub Actions
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Autentica Docker contra GHCR usando el GITHUB_TOKEN del workflow
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Genera tags (SHA corto + latest) y etiquetas OCI estándar
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,format=short
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=ForjaML churn API
+
+      # Construye y sube la imagen a GHCR reutilizando caché de GitHub Actions
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Escribe en el resumen del workflow los tags publicados
+      - name: Escribir resumen en step summary
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "## Imagen publicada"
+            echo ""
+            echo '```text'
+            printf '%s\n' "$IMAGE_TAGS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Dispara el webhook de despliegue en Render si existe el secreto configurado
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    env:
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+    steps:
+      # Ejecuta el deploy hook cuando el secreto está definido
+      - name: Disparar deploy en Render
+        if: env.RENDER_DEPLOY_HOOK_URL != ''
+        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+
+      # Registra explícitamente la omisión cuando el secreto aún no está configurado
+      - name: Deploy omitido
+        if: env.RENDER_DEPLOY_HOOK_URL == ''
+        run: |
+          echo "Deploy omitido: no hay secreto RENDER_DEPLOY_HOOK_URL" >> "$GITHUB_STEP_SUMMARY"

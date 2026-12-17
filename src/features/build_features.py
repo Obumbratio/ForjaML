@@ -1,8 +1,8 @@
 """Ingeniería de características determinista para Telco Customer Churn."""
 
 import argparse
-from pathlib import Path
 import re
+from pathlib import Path
 
 import pandas as pd
 
@@ -104,7 +104,7 @@ def _prepare_numeric_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _create_business_features(df: pd.DataFrame, numeric_df: pd.DataFrame) -> pd.DataFrame:
-    """Crea variables derivadas de negocio: gasto medio por mes, total de servicios y gasto por servicio."""
+    """Crea variables de negocio: gasto medio mensual, total de servicios y gasto por servicio."""
     tenure = numeric_df["tenure"]
     monthly = numeric_df["MonthlyCharges"]
     total = numeric_df["TotalCharges"]

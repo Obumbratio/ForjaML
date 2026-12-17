@@ -1,16 +1,16 @@
 """Pruebas unitarias para src.serving.model_loader sobre MLflow SQLite temporal."""
 
-from datetime import timezone
 import logging
+from datetime import UTC
 from pathlib import Path
 
 import mlflow
-from mlflow.models import infer_signature
 import mlflow.sklearn
-from mlflow.tracking import MlflowClient
 import numpy as np
 import pandas as pd
 import pytest
+from mlflow.models import infer_signature
+from mlflow.tracking import MlflowClient
 from sklearn.linear_model import LogisticRegression
 
 from src.config import (
@@ -22,6 +22,7 @@ from src.config import (
 )
 from src.serving.model_loader import (
     MLFLOW_TRACKING_URI_ENV_VAR,
+    _extract_sqlite_db_path,
     load_model_from_registry,
 )
 
@@ -95,7 +96,7 @@ def test_load_model_from_registry_uses_env_var_and_returns_probabilistic_model(
     assert loaded.model_alias == STAGING_ALIAS
     assert loaded.model_version == staging_registry["version"]
     assert loaded.run_id == staging_registry["run_id"]
-    assert loaded.loaded_at.tzinfo == timezone.utc
+    assert loaded.loaded_at.tzinfo == UTC
     assert callable(getattr(loaded.model, "predict_proba", None))
 
     probas = loaded.model.predict_proba(staging_registry["sample_X"])
@@ -104,12 +105,47 @@ def test_load_model_from_registry_uses_env_var_and_returns_probabilistic_model(
     assert f"version={staging_registry['version']}" in caplog.text
 
 
+def test_load_model_from_registry_raises_file_not_found_for_missing_sqlite(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Si la base SQLite no existe, falla rápido con FileNotFoundError y no crea el archivo."""
+    missing_db = tmp_path / "no_existe.db"
+    tracking_uri = sqlite_uri_from_path(missing_db)
+    monkeypatch.setenv(MLFLOW_TRACKING_URI_ENV_VAR, tracking_uri)
+
+    with pytest.raises(FileNotFoundError, match="No existe la base de MLflow"):
+        load_model_from_registry()
+
+    assert not missing_db.exists()
+
+
+@pytest.mark.parametrize(
+    ("uri", "expected"),
+    [
+        ("sqlite:///mlflow.db", Path("mlflow.db")),
+        ("sqlite:///C:/Users/Uriel/mlflow.db", Path("C:/Users/Uriel/mlflow.db")),
+        ("sqlite:////app/mlflow.db", Path("/app/mlflow.db")),
+        ("sqlite:///:memory:", None),
+        ("http://localhost:5000", None),
+    ],
+)
+def test_extract_sqlite_db_path_handles_relative_windows_and_linux_uris(
+    uri: str,
+    expected: Path | None,
+) -> None:
+    """Extrae correctamente rutas relativas, absolutas de Windows y absolutas de Linux."""
+    assert _extract_sqlite_db_path(uri) == expected
+
+
 def test_load_model_from_registry_raises_clear_error_when_alias_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Lanza LookupError claro cuando el alias solicitado no existe en el registry."""
     tracking_uri = sqlite_uri_from_path(tmp_path / "empty_mlflow.db")
+    artifact_location = (tmp_path / "artifacts").resolve().as_uri()
+    configure_mlflow(tracking_uri=tracking_uri, artifact_location=artifact_location)
     monkeypatch.setenv(MLFLOW_TRACKING_URI_ENV_VAR, tracking_uri)
 
     with pytest.raises(LookupError, match=f"@{STAGING_ALIAS}"):

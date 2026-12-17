@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import Any
 
 import mlflow
-from mlflow.models import infer_signature
 import mlflow.sklearn
 import numpy as np
 import pandas as pd
+from mlflow.models import infer_signature
 from sklearn.base import BaseEstimator
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
@@ -23,6 +23,7 @@ from src.config import (
     MLFLOW_EXPERIMENT_NAME,
     MLFLOW_TRACKING_URI,
     configure_mlflow,
+    get_mlflow_tracking_uri,
 )
 from src.data.load_data import TARGET_COLUMN
 from src.features.feature_store import DEFAULT_DB_PATH, read_features
@@ -321,9 +322,7 @@ def train_all_models(
 def _print_results_summary(results: list[TrainResult]) -> None:
     """Imprime un resumen tabular ordenado por ROC-AUC descendente."""
     ordered = sorted(results, key=lambda r: r.metrics["roc_auc"], reverse=True)
-    header = (
-        f"{'Modelo':<22} {'ROC-AUC':>8} {'F1':>8} {'Precision':>10} {'Recall':>8}  Run ID"
-    )
+    header = f"{'Modelo':<22} {'ROC-AUC':>8} {'F1':>8} {'Precision':>10} {'Recall':>8}  Run ID"
     print(header)
     print("-" * len(header))
     for res in ordered:
@@ -370,8 +369,8 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--tracking-uri",
-        default=MLFLOW_TRACKING_URI,
-        help=f"URI de tracking MLflow (por defecto: {MLFLOW_TRACKING_URI}).",
+        default=get_mlflow_tracking_uri(),
+        help=f"URI de MLflow (default: MLFLOW_TRACKING_URI o {MLFLOW_TRACKING_URI}).",
     )
     return parser.parse_args()
 

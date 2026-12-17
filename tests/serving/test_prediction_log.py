@@ -1,13 +1,13 @@
 """Pruebas unitarias para src.serving.prediction_log y su integración con POST /predict."""
 
-from datetime import datetime
 import json
 import logging
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
 from src.config import PREDICTION_LOG_ENV_VAR
 from src.serving.app import create_app

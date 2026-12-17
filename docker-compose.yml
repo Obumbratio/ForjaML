@@ -1,0 +1,57 @@
+# Orquestación local del stack ForjaML: servidor MLflow + API FastAPI
+
+services:
+  # Servidor de tracking y Model Registry con backend SQLite y servicio de artefactos
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.18.0
+    command:
+      - mlflow
+      - server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --backend-store-uri
+      - sqlite:////mlflow/mlflow.db
+      - --artifacts-destination
+      - /mlflow/artifacts
+      - --serve-artifacts
+      - --allowed-hosts
+      - mlflow:5000,localhost:5000,127.0.0.1:5000
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow-data:/mlflow
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; resp = urllib.request.urlopen('http://localhost:5000/health', timeout=3); sys.exit(0 if resp.status == 200 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # API de inferencia FastAPI conectada al servidor MLflow interno
+  api:
+    build: .
+    image: forjaml-api:local
+    environment:
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - FORJAML_THRESHOLD=${FORJAML_THRESHOLD:-0.5}
+      - FORJAML_LOG_LEVEL=${FORJAML_LOG_LEVEL:-INFO}
+    ports:
+      - "8000:8000"
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    volumes:
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+# Volumen persistente para la base SQLite y los artefactos de MLflow
+volumes:
+  mlflow-data:

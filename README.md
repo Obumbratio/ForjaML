@@ -1,5 +1,7 @@
 # ForjaML
 
+![CI](https://github.com/Obumbratio/ForjaML/actions/workflows/ci.yml/badge.svg)
+
 Pipeline modular de Machine Learning para portafolio enfocado en la predicción de abandono de clientes (*churn*) en telecomunicaciones.
 
 ## Definición del problema
@@ -121,4 +123,18 @@ También puedes apuntar a otra URL base con `--url`:
 
 ```powershell
 uv run python scripts/smoke_test.py --url http://localhost:8000
+```
+
+## Docker y CI/CD
+
+El proyecto cuenta con un `Makefile` portable (Windows y Linux), `Dockerfile` multi-stage, `docker-compose.yml` (MLflow + API) y pipelines de GitHub Actions (`ci.yml` y `deploy.yml`). El detalle completo de arquitectura, decisiones y resultados está en [docs/FASE3.md](docs/FASE3.md).
+
+Comandos más usados:
+
+```powershell
+make help                                   # Lista todos los targets disponibles
+make test                                   # Ejecuta la suite de pruebas con pytest
+make up                                     # Construye y levanta MLflow + API en Docker
+make train MLFLOW_URI=http://localhost:5000 # Entrena, optimiza y registra @staging en Compose
+make smoke                                  # Verifica /health, /model-info y /predict
 ```

@@ -6,11 +6,11 @@ from pathlib import Path
 from typing import Any
 
 import mlflow
-from mlflow.models import infer_signature
 import mlflow.sklearn
 import numpy as np
 import optuna
 import pandas as pd
+from mlflow.models import infer_signature
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 from xgboost import XGBClassifier
@@ -19,6 +19,7 @@ from src.config import (
     MLFLOW_EXPERIMENT_NAME,
     MLFLOW_TRACKING_URI,
     configure_mlflow,
+    get_mlflow_tracking_uri,
 )
 from src.features.feature_store import DEFAULT_DB_PATH, read_features
 from src.models.train import (
@@ -314,8 +315,8 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--tracking-uri",
-        default=MLFLOW_TRACKING_URI,
-        help=f"URI de tracking MLflow (por defecto: {MLFLOW_TRACKING_URI}).",
+        default=get_mlflow_tracking_uri(),
+        help=f"URI de MLflow (default: MLFLOW_TRACKING_URI o {MLFLOW_TRACKING_URI}).",
     )
     return parser.parse_args()
 

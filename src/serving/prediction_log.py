@@ -1,10 +1,10 @@
 """Registro persistente de predicciones en formato JSONL seguro para concurrencia."""
 
-from datetime import datetime, timezone
 import json
 import logging
-from pathlib import Path
 import threading
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -21,7 +21,7 @@ def _build_log_record(
     """Construye el diccionario serializable para una línea del log de predicciones."""
     return {
         "request_id": request_id,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "model_version": model_version,
         "input": input_data,
         "output": {
