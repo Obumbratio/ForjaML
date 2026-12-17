@@ -5,7 +5,9 @@ import os
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import unquote
 
 import mlflow.sklearn
 from mlflow.exceptions import MlflowException
@@ -21,6 +23,7 @@ from src.config import (
 logger = logging.getLogger(__name__)
 
 MLFLOW_TRACKING_URI_ENV_VAR = "MLFLOW_TRACKING_URI"
+SQLITE_URI_PREFIX = "sqlite:///"
 
 
 class ProbabilisticModel(Protocol):
@@ -52,6 +55,26 @@ def resolve_tracking_uri(tracking_uri: str | None = None) -> str:
     return MLFLOW_TRACKING_URI
 
 
+def _extract_sqlite_db_path(tracking_uri: str) -> Path | None:
+    """Extrae la ruta de archivo de un URI sqlite:/// (relativa, Windows o Linux)."""
+    if not tracking_uri.startswith(SQLITE_URI_PREFIX):
+        return None
+    raw_path = tracking_uri[len(SQLITE_URI_PREFIX) :].split("?", 1)[0]
+    raw_path = unquote(raw_path)
+    if not raw_path or raw_path == ":memory:":
+        return None
+    return Path(raw_path)
+
+
+def _validate_sqlite_db_exists(tracking_uri: str) -> None:
+    """Verifica que exista el archivo SQLite antes de inicializar MLflow."""
+    db_path = _extract_sqlite_db_path(tracking_uri)
+    if db_path is not None and not db_path.exists():
+        raise FileNotFoundError(
+            f"No existe la base de MLflow en {db_path}; define {MLFLOW_TRACKING_URI_ENV_VAR}"
+        )
+
+
 def _validate_probabilistic_model(model: Any, model_uri: str) -> ProbabilisticModel:
     """Verifica que el objeto cargado exponga un método invocable predict_proba."""
     predict_proba = getattr(model, "predict_proba", None)
@@ -71,6 +94,7 @@ def load_model_from_registry(
     """Resuelve el alias en MLflow y carga esa versión exacta por models:/<name>/<version>."""
     start = time.perf_counter()
     resolved_uri = resolve_tracking_uri(tracking_uri)
+    _validate_sqlite_db_exists(resolved_uri)
     configure_mlflow(tracking_uri=resolved_uri)
 
     client = MlflowClient(tracking_uri=resolved_uri)

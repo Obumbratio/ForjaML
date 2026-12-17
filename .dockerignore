@@ -1,0 +1,23 @@
+# Control de versiones y entornos locales
+.git
+.venv
+
+# Cachés y compilados de Python / herramientas
+__pycache__
+**/__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+
+# Datos, artefactos de MLflow y logs
+data/
+mlruns/
+mlflow.db*
+logs/
+
+# Notebooks, pruebas, documentación y automatización
+notebooks/
+tests/
+*.md
+.github/
+.pre-commit-config.yaml
