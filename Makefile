@@ -34,7 +34,7 @@ train: features ## Ejecuta features, train --all, tune y register contra MLFLOW_
 serve: ## Levanta la API FastAPI en modo desarrollo en el puerto 8000
 	uv run uvicorn src.serving.app:app --reload --port 8000
 
-docker-build: ## Construye la imagen Docker de la API ($(IMAGE):$(TAG))
+docker-build: ## Construye la imagen Docker de la API
 	docker build -t $(IMAGE):$(TAG) .
 
 up: ## Levanta el stack MLflow + API con Docker Compose
