@@ -138,3 +138,23 @@ make up                                     # Construye y levanta MLflow + API e
 make train MLFLOW_URI=http://localhost:5000 # Entrena, optimiza y registra @staging en Compose
 make smoke                                  # Verifica /health, /model-info y /predict
 ```
+
+## Cloud (GCP + Terraform)
+
+La API está desplegada en **Google Cloud Run** (`forjaml-uriel-01`, `us-central1`) con infraestructura declarada en `infra/terraform/`, modelos servidos desde GCS y promoción automática `dev -> prod` vía GitHub Actions y Workload Identity Federation. El detalle completo está en [docs/FASE4.md](docs/FASE4.md).
+
+- **Dev:** https://forjaml-api-dev-yryjus3orq-uc.a.run.app
+- **Prod:** https://forjaml-api-prod-yryjus3orq-uc.a.run.app
+
+Comandos habituales (Terraform corre en Docker vía la función `tf` desde `infra/terraform/`):
+
+```powershell
+# Planificar y aplicar un entorno (dev o prod)
+cd infra/terraform
+tf init -reconfigure "-backend-config=envs/dev.gcs.tfbackend"
+tf plan "-var-file=envs/dev.tfvars" "-out=dev.tfplan"
+tf apply dev.tfplan
+
+# Publicar el modelo @staging en el bucket GCS del entorno (desde la raíz del repo)
+uv run python -m scripts.publish_model --bucket forjaml-uriel-01-forjaml-dev
+```
