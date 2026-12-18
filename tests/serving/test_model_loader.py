@@ -1,5 +1,6 @@
 """Pruebas unitarias para src.serving.model_loader sobre MLflow SQLite temporal."""
 
+import json
 import logging
 from datetime import UTC
 from pathlib import Path
@@ -15,15 +16,19 @@ from sklearn.linear_model import LogisticRegression
 
 from src.config import (
     MLFLOW_EXPERIMENT_NAME,
+    MODEL_URI_ENV_VAR,
     REGISTERED_MODEL_NAME,
     STAGING_ALIAS,
     configure_mlflow,
     sqlite_uri_from_path,
 )
+from src.serving import model_loader as model_loader_module
 from src.serving.model_loader import (
     MLFLOW_TRACKING_URI_ENV_VAR,
     _extract_sqlite_db_path,
+    load_model,
     load_model_from_registry,
+    load_model_from_uri,
 )
 
 
@@ -162,3 +167,117 @@ def test_load_model_from_registry_raises_when_model_lacks_predict_proba(
 
     with pytest.raises(TypeError, match="predict_proba"):
         load_model_from_registry()
+
+
+@pytest.fixture
+def local_uri_bundle(tmp_path: Path) -> dict[str, object]:
+    """Guarda un LogisticRegression pequeño en tmp_path/current/model con model_meta.json."""
+    X, y = _synthetic_training_data()
+    clf = LogisticRegression(max_iter=200, random_state=42)
+    clf.fit(X, y)
+
+    bundle_dir = tmp_path / "current"
+    model_dir = bundle_dir / "model"
+    signature = infer_signature(X, clf.predict(X))
+    mlflow.sklearn.save_model(
+        sk_model=clf,
+        path=str(model_dir),
+        signature=signature,
+        serialization_format=mlflow.sklearn.SERIALIZATION_FORMAT_CLOUDPICKLE,
+    )
+
+    meta = {
+        "model_name": REGISTERED_MODEL_NAME,
+        "model_alias": STAGING_ALIAS,
+        "model_version": "7",
+        "run_id": "run-gcs-123",
+        "published_at": "2026-12-17T00:00:00+00:00",
+    }
+    meta_path = bundle_dir / "model_meta.json"
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+    return {
+        "bundle_dir": bundle_dir,
+        "meta_path": meta_path,
+        "meta": meta,
+        "sample_X": X.iloc[:3],
+    }
+
+
+def test_load_model_from_uri_reads_metadata_and_predicts(
+    local_uri_bundle: dict[str, object],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """load_model_from_uri carga versión y run_id desde model_meta.json y predict_proba funciona."""
+    bundle_dir = Path(local_uri_bundle["bundle_dir"])  # type: ignore[arg-type]
+
+    with caplog.at_level(logging.INFO, logger="src.serving.model_loader"):
+        loaded = load_model_from_uri(str(bundle_dir))
+
+    assert loaded.model_name == REGISTERED_MODEL_NAME
+    assert loaded.model_alias == STAGING_ALIAS
+    assert loaded.model_version == "7"
+    assert loaded.run_id == "run-gcs-123"
+    assert loaded.loaded_at.tzinfo == UTC
+
+    probas = loaded.model.predict_proba(local_uri_bundle["sample_X"])
+    assert probas.shape == (3, 2)
+    assert np.all((probas >= 0.0) & (probas <= 1.0))
+    assert "version=7" in caplog.text
+
+
+def test_load_model_from_uri_uses_defaults_when_meta_missing(
+    local_uri_bundle: dict[str, object],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Sin model_meta.json usa valores por defecto y emite un warning."""
+    bundle_dir = Path(local_uri_bundle["bundle_dir"])  # type: ignore[arg-type]
+    meta_path = Path(local_uri_bundle["meta_path"])  # type: ignore[arg-type]
+    meta_path.unlink()
+
+    with caplog.at_level(logging.WARNING, logger="src.serving.model_loader"):
+        loaded = load_model_from_uri(str(bundle_dir))
+
+    assert loaded.model_name == REGISTERED_MODEL_NAME
+    assert loaded.model_alias == "uri"
+    assert loaded.model_version == "unknown"
+    assert loaded.run_id is None
+    assert "model_meta.json" in caplog.text
+
+
+def test_load_model_uses_uri_when_env_var_is_set_without_calling_registry(
+    local_uri_bundle: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Con FORJAML_MODEL_URI definida, load_model() usa la URI y no invoca el registry."""
+    bundle_dir = Path(local_uri_bundle["bundle_dir"])  # type: ignore[arg-type]
+    monkeypatch.setenv(MODEL_URI_ENV_VAR, str(bundle_dir))
+
+    def _fail_if_called(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("load_model_from_registry no debe llamarse con FORJAML_MODEL_URI")
+
+    monkeypatch.setattr(model_loader_module, "load_model_from_registry", _fail_if_called)
+
+    loaded = load_model()
+    assert loaded.model_version == "7"
+    assert loaded.run_id == "run-gcs-123"
+
+
+def test_load_model_falls_back_to_registry_when_env_var_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sin FORJAML_MODEL_URI, load_model() delega a load_model_from_registry()."""
+    monkeypatch.delenv(MODEL_URI_ENV_VAR, raising=False)
+    sentinel = object()
+    called = False
+
+    def _fake_registry_loader() -> object:
+        nonlocal called
+        called = True
+        return sentinel
+
+    monkeypatch.setattr(model_loader_module, "load_model_from_registry", _fake_registry_loader)
+
+    result = load_model()
+    assert called is True
+    assert result is sentinel

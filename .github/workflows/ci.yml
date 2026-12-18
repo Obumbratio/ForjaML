@@ -122,3 +122,27 @@ jobs:
           docker logs api || true
           docker image ls forjaml-api:ci
           docker rm -f api || true
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+
+      - name: Terraform format check
+        run: terraform fmt -check -recursive
+
+      - name: Terraform init (without backend)
+        run: terraform init -backend=false
+
+      - name: Terraform validate
+        run: terraform validate

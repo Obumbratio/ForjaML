@@ -27,6 +27,8 @@ DEFAULT_CORS_ORIGINS = "http://localhost:3000,http://localhost:8501"
 LOG_LEVEL_ENV_VAR = "FORJAML_LOG_LEVEL"
 DEFAULT_LOG_LEVEL = "INFO"
 
+MODEL_URI_ENV_VAR = "FORJAML_MODEL_URI"
+
 
 def get_app_version() -> str:
     """Devuelve la versión instalada del paquete forjaml o el valor de respaldo."""
@@ -76,6 +78,14 @@ def get_log_level() -> str:
     if raw_level is None or not raw_level.strip():
         return DEFAULT_LOG_LEVEL
     return raw_level.strip().upper()
+
+
+def get_model_uri() -> str | None:
+    """Lee el URI del modelo desde FORJAML_MODEL_URI o devuelve None si no está definida."""
+    raw_uri = os.getenv(MODEL_URI_ENV_VAR)
+    if raw_uri is None or not raw_uri.strip():
+        return None
+    return raw_uri.strip()
 
 
 def sqlite_uri_from_path(db_path: Path | str) -> str:
