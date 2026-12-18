@@ -14,25 +14,33 @@ concurrency:
   group: deploy-main
   cancel-in-progress: false
 
-# Permisos mínimos: lectura de código y escritura de paquetes en GHCR
+# Permisos mínimos: lectura de código, escritura en GHCR y token OIDC para WIF en GCP
 permissions:
   contents: read
   packages: write
+  id-token: write
 
 jobs:
-  # Construye la imagen Docker de la API y la publica en GitHub Container Registry (GHCR)
+  # Construye la imagen Docker de la API una sola vez y la publica en GHCR
   build-and-push:
     runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.image_name.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
       # GHCR exige nombres de imagen en minúsculas (el owner contiene mayúsculas)
       - name: Nombre de imagen en minúsculas
+        id: image_name
         shell: bash
         env:
           OWNER: ${{ github.repository_owner }}
-        run: echo "IMAGE=ghcr.io/${OWNER,,}/forjaml-api" >> "$GITHUB_ENV"
+        run: |
+          IMAGE="ghcr.io/${OWNER,,}/forjaml-api"
+          echo "IMAGE=${IMAGE}" >> "$GITHUB_ENV"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
 
       # Configura Buildx para builds con caché en GitHub Actions
       - name: Set up Docker Buildx
@@ -61,6 +69,7 @@ jobs:
 
       # Construye y sube la imagen a GHCR reutilizando caché de GitHub Actions
       - name: Build and push Docker image
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -83,20 +92,187 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Dispara el webhook de despliegue en Render si existe el secreto configurado
-  deploy:
+  # Despliega la misma imagen (por digest) en Cloud Run dev y ejecuta smoke test
+  deploy-dev:
     runs-on: ubuntu-latest
     needs: build-and-push
-    env:
-      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+    environment:
+      name: dev
+      url: ${{ steps.deploy.outputs.url }}
     steps:
-      # Ejecuta el deploy hook cuando el secreto está definido
-      - name: Disparar deploy en Render
-        if: env.RENDER_DEPLOY_HOOK_URL != ''
-        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+      # Checkout necesario para disponer de examples/sample_request.json en el smoke test
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
-      # Registra explícitamente la omisión cuando el secreto aún no está configurado
-      - name: Deploy omitido
-        if: env.RENDER_DEPLOY_HOOK_URL == ''
+      # Autenticación sin llaves JSON contra GCP mediante Workload Identity Federation
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SA }}
+
+      # Instala gcloud para configurar autenticación de Docker contra Artifact Registry
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+
+      # Configura credenciales de Docker para Artifact Registry en la región del entorno
+      - name: Configure Docker for Artifact Registry
+        env:
+          GCP_REGION: ${{ vars.GCP_REGION }}
         run: |
-          echo "Deploy omitido: no hay secreto RENDER_DEPLOY_HOOK_URL" >> "$GITHUB_STEP_SUMMARY"
+          gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      # Autentica lectura en GHCR por si el paquete del repositorio es privado
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Configura Buildx para usar imagetools create
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Promueve la imagen por digest exacto desde GHCR a Artifact Registry sin reconstruir
+      - name: Copy image by digest to Artifact Registry
+        env:
+          SRC_IMAGE: ${{ needs.build-and-push.outputs.image }}@${{ needs.build-and-push.outputs.digest }}
+          DST_IMAGE: ${{ vars.GAR_REPOSITORY }}/forjaml-api:${{ github.sha }}
+        run: |
+          docker buildx imagetools create --tag "$DST_IMAGE" "$SRC_IMAGE"
+
+      # Despliega la nueva revisión en Cloud Run (env_vars y labels gestionados por Terraform)
+      - name: Deploy to Cloud Run (dev)
+        id: deploy
+        uses: google-github-actions/deploy-cloudrun@v3
+        with:
+          service: ${{ vars.CLOUD_RUN_SERVICE }}
+          region: ${{ vars.GCP_REGION }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          image: ${{ vars.GAR_REPOSITORY }}/forjaml-api:${{ github.sha }}
+          skip_default_labels: true
+
+      # Verifica arranque en frío (/health 200 con model_loaded=true) y /predict real
+      - name: Smoke test against Cloud Run (dev)
+        env:
+          SERVICE_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          health_body=$(curl -fsS --retry 6 --retry-delay 10 --retry-all-errors --max-time 60 "${SERVICE_URL}/health")
+          python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert d.get("model_loaded") is True, f"health inesperado: {d}"; print("OK /health:", d)' "$health_body"
+
+          predict_body=$(curl -fsS -X POST -H "Content-Type: application/json" --data @examples/sample_request.json --max-time 30 "${SERVICE_URL}/predict")
+          python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert "churn_probability" in d, f"predict sin churn_probability: {d}"; print("OK /predict:", d)' "$predict_body"
+
+      # Publica entorno, URL, imagen desplegada y /model-info en el resumen del run
+      - name: Write deployment summary (dev)
+        env:
+          DEPLOY_ENV: dev
+          SERVICE_URL: ${{ steps.deploy.outputs.url }}
+          DEPLOYED_IMAGE: ${{ vars.GAR_REPOSITORY }}/forjaml-api:${{ github.sha }}
+        run: |
+          model_info=$(curl -fsS --max-time 30 "${SERVICE_URL}/model-info")
+          {
+            echo "## Deploy ${DEPLOY_ENV}"
+            echo ""
+            echo "- **Entorno:** \`${DEPLOY_ENV}\`"
+            echo "- **URL:** ${SERVICE_URL}"
+            echo "- **Imagen:** \`${DEPLOYED_IMAGE}\`"
+            echo ""
+            echo '```json'
+            printf '%s\n' "$model_info"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Despliega en Cloud Run prod tras pasar dev (pasos duplicados a propósito para mantener
+  # la lectura directa, la dependencia secuencial dev -> prod y la aprobación del environment prod)
+  deploy-prod:
+    runs-on: ubuntu-latest
+    needs: [build-and-push, deploy-dev]
+    environment:
+      name: prod
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      # Checkout necesario para disponer de examples/sample_request.json en el smoke test
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Autenticación sin llaves JSON contra GCP mediante Workload Identity Federation
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SA }}
+
+      # Instala gcloud para configurar autenticación de Docker contra Artifact Registry
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+
+      # Configura credenciales de Docker para Artifact Registry en la región del entorno
+      - name: Configure Docker for Artifact Registry
+        env:
+          GCP_REGION: ${{ vars.GCP_REGION }}
+        run: |
+          gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      # Autentica lectura en GHCR por si el paquete del repositorio es privado
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Configura Buildx para usar imagetools create
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Promueve la misma imagen por digest exacto desde GHCR al repositorio GAR de prod
+      - name: Copy image by digest to Artifact Registry
+        env:
+          SRC_IMAGE: ${{ needs.build-and-push.outputs.image }}@${{ needs.build-and-push.outputs.digest }}
+          DST_IMAGE: ${{ vars.GAR_REPOSITORY }}/forjaml-api:${{ github.sha }}
+        run: |
+          docker buildx imagetools create --tag "$DST_IMAGE" "$SRC_IMAGE"
+
+      # Despliega la nueva revisión en Cloud Run prod (env_vars y labels gestionados por Terraform)
+      - name: Deploy to Cloud Run (prod)
+        id: deploy
+        uses: google-github-actions/deploy-cloudrun@v3
+        with:
+          service: ${{ vars.CLOUD_RUN_SERVICE }}
+          region: ${{ vars.GCP_REGION }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          image: ${{ vars.GAR_REPOSITORY }}/forjaml-api:${{ github.sha }}
+          skip_default_labels: true
+
+      # Verifica arranque en frío (/health 200 con model_loaded=true) y /predict real
+      - name: Smoke test against Cloud Run (prod)
+        env:
+          SERVICE_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          health_body=$(curl -fsS --retry 6 --retry-delay 10 --retry-all-errors --max-time 60 "${SERVICE_URL}/health")
+          python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert d.get("model_loaded") is True, f"health inesperado: {d}"; print("OK /health:", d)' "$health_body"
+
+          predict_body=$(curl -fsS -X POST -H "Content-Type: application/json" --data @examples/sample_request.json --max-time 30 "${SERVICE_URL}/predict")
+          python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert "churn_probability" in d, f"predict sin churn_probability: {d}"; print("OK /predict:", d)' "$predict_body"
+
+      # Publica entorno, URL, imagen desplegada y /model-info en el resumen del run
+      - name: Write deployment summary (prod)
+        env:
+          DEPLOY_ENV: prod
+          SERVICE_URL: ${{ steps.deploy.outputs.url }}
+          DEPLOYED_IMAGE: ${{ vars.GAR_REPOSITORY }}/forjaml-api:${{ github.sha }}
+        run: |
+          model_info=$(curl -fsS --max-time 30 "${SERVICE_URL}/model-info")
+          {
+            echo "## Deploy ${DEPLOY_ENV}"
+            echo ""
+            echo "- **Entorno:** \`${DEPLOY_ENV}\`"
+            echo "- **URL:** ${SERVICE_URL}"
+            echo "- **Imagen:** \`${DEPLOYED_IMAGE}\`"
+            echo ""
+            echo '```json'
+            printf '%s\n' "$model_info"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
