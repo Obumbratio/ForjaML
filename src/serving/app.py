@@ -16,7 +16,7 @@ from src.config import (
 )
 from src.features.build_features import get_expected_feature_columns
 from src.serving.middleware import register_middlewares
-from src.serving.model_loader import LoadedModel, load_model_from_registry
+from src.serving.model_loader import LoadedModel, load_model
 from src.serving.prediction_log import PredictionLogger
 from src.serving.preprocess import request_to_features
 from src.serving.schemas import (
@@ -64,7 +64,7 @@ def _build_prediction_response(
 
 
 def create_app(
-    model_loader: Callable[[], LoadedModel] = load_model_from_registry,
+    model_loader: Callable[[], LoadedModel] = load_model,
     prediction_log_path: Path | None = None,
 ) -> FastAPI:
     """Construye la aplicación FastAPI cargando el modelo únicamente durante el lifespan."""

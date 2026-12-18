@@ -1,7 +1,9 @@
 """Carga del modelo registrado desde MLflow Model Registry para serving."""
 
+import json
 import logging
 import os
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -9,6 +11,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import unquote
 
+import mlflow.artifacts
 import mlflow.sklearn
 from mlflow.exceptions import MlflowException
 from mlflow.tracking import MlflowClient
@@ -18,12 +21,17 @@ from src.config import (
     REGISTERED_MODEL_NAME,
     STAGING_ALIAS,
     configure_mlflow,
+    get_model_uri,
 )
 
 logger = logging.getLogger(__name__)
 
 MLFLOW_TRACKING_URI_ENV_VAR = "MLFLOW_TRACKING_URI"
 SQLITE_URI_PREFIX = "sqlite:///"
+MODEL_SUBDIR = "model"
+MODEL_META_FILENAME = "model_meta.json"
+DEFAULT_URI_ALIAS = "uri"
+DEFAULT_URI_VERSION = "unknown"
 
 
 class ProbabilisticModel(Protocol):
@@ -133,3 +141,75 @@ def load_model_from_registry(
         run_id=model_version_info.run_id,
         loaded_at=loaded_at,
     )
+
+
+def _read_model_metadata(
+    meta_path: Path,
+    model_uri: str,
+) -> tuple[str, str, str, str | None]:
+    """Lee model_meta.json o devuelve metadatos por defecto emitiendo warning si falta."""
+    if not meta_path.exists():
+        logger.warning(
+            "No se encontró %s en '%s'; usando metadatos por defecto.",
+            MODEL_META_FILENAME,
+            model_uri,
+        )
+        return REGISTERED_MODEL_NAME, DEFAULT_URI_ALIAS, DEFAULT_URI_VERSION, None
+
+    raw_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    model_name = str(raw_meta.get("model_name") or REGISTERED_MODEL_NAME)
+    model_alias = str(raw_meta.get("model_alias") or DEFAULT_URI_ALIAS)
+    model_version = str(raw_meta.get("model_version") or DEFAULT_URI_VERSION)
+    run_id_raw = raw_meta.get("run_id")
+    run_id = str(run_id_raw) if run_id_raw is not None else None
+    return model_name, model_alias, model_version, run_id
+
+
+def load_model_from_uri(model_uri: str) -> LoadedModel:
+    """Descarga artefactos MLflow desde un URI (gs:// o local) y carga el modelo."""
+    start = time.perf_counter()
+    with tempfile.TemporaryDirectory(prefix="forjaml-model-") as tmp_dir:
+        downloaded_dir = Path(
+            mlflow.artifacts.download_artifacts(artifact_uri=model_uri, dst_path=tmp_dir)
+        )
+        model_dir = downloaded_dir / MODEL_SUBDIR
+        if not model_dir.exists():
+            raise FileNotFoundError(
+                f"No se encontró la subcarpeta '{MODEL_SUBDIR}/' en '{model_uri}'."
+            )
+
+        model_name, model_alias, model_version, run_id = _read_model_metadata(
+            meta_path=downloaded_dir / MODEL_META_FILENAME,
+            model_uri=model_uri,
+        )
+        raw_model = mlflow.sklearn.load_model(str(model_dir))
+        model = _validate_probabilistic_model(raw_model, model_uri)
+
+    loaded_at = datetime.now(UTC)
+    elapsed_ms = (time.perf_counter() - start) * 1000.0
+    logger.info(
+        "Modelo cargado desde URI '%s': %s@%s (version=%s, run_id=%s) en %.1f ms",
+        model_uri,
+        model_name,
+        model_alias,
+        model_version,
+        run_id,
+        elapsed_ms,
+    )
+
+    return LoadedModel(
+        model=model,
+        model_name=model_name,
+        model_alias=model_alias,
+        model_version=model_version,
+        run_id=run_id,
+        loaded_at=loaded_at,
+    )
+
+
+def load_model() -> LoadedModel:
+    """Carga el modelo desde FORJAML_MODEL_URI si existe; si no, desde MLflow Registry."""
+    model_uri = get_model_uri()
+    if model_uri is not None:
+        return load_model_from_uri(model_uri)
+    return load_model_from_registry()
