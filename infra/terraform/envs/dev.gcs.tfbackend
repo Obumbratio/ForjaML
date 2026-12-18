@@ -1,0 +1,2 @@
+bucket = "forjaml-uriel-01-tfstate"
+prefix = "forjaml/dev"

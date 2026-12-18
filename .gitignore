@@ -20,6 +20,13 @@ __pycache__/
 # Notebooks
 .ipynb_checkpoints/
 
+# Terraform (se versionan .terraform.lock.hcl y *.tfvars)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+
 # OS / Editor
 .DS_Store
 Thumbs.db
