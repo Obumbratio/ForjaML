@@ -49,10 +49,6 @@ resource "google_service_account_iam_member" "deployer_acts_as_runtime" {
   member             = "serviceAccount:${google_service_account.deployer.email}"
 }
 
-# TODO(cloud_run.tf): agregar google_cloud_run_v2_service_iam_member con
-# roles/run.developer sobre el servicio Cloud Run para google_service_account.deployer
-# una vez que el servicio exista en cloud_run.tf.
-
 
 # =============================================================================
 # 3. Workload Identity Federation para GitHub Actions (autenticación sin llaves JSON)
